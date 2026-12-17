@@ -1,0 +1,100 @@
+name: Build Horizon developer client (unsigned)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: horizon-rust/horizon
+          ref: main
+          fetch-depth: 1
+
+      - id: rust
+        shell: bash
+        run: echo "version=$(cat tools/ci/rust-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ steps.rust.outputs.version }}
+          components: rust-src
+          targets: wasm32-unknown-unknown
+
+      - name: System libs
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+
+      - name: Build wasm std
+        run: |
+          mkdir -p wasm-std
+          cargo run --locked -p cargo-horizon-mod -- wasm-std wasm-std/horizon-wasm-std.wasm
+
+      - name: Build game
+        run: |
+          cargo build --release --locked -p horizon-official --bin horizon-official -p horizon-ctl --bin horizon-ctl -p horizon-prepare --bin horizon-prepare -p horizon-server --bin horizon-server
+          cp -f target/release/horizon-official target/release/horizon-client
+          cp -f wasm-std/horizon-wasm-std.wasm target/release/horizon-wasm-std.wasm
+          ls -l target/release/horizon-client target/release/horizon-prepare target/release/horizon-wasm-std.wasm
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: horizon-dev-linux-x86_64
+          path: |
+            target/release/horizon-client
+            target/release/horizon-ctl
+            target/release/horizon-prepare
+            target/release/horizon-server
+            target/release/horizon-wasm-std.wasm
+          retention-days: 14
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: horizon-rust/horizon
+          ref: main
+          fetch-depth: 1
+
+      - id: rust
+        run: echo "version=$(cat tools/ci/rust-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ steps.rust.outputs.version }}
+          components: rust-src
+          targets: wasm32-unknown-unknown
+
+      - name: Build wasm std
+        run: |
+          mkdir -p wasm-std
+          cargo run --locked -p cargo-horizon-mod -- wasm-std wasm-std/horizon-wasm-std.wasm
+
+      - name: Build game
+        run: |
+          cargo build --release --locked -p horizon-official --bin horizon-official -p horizon-ctl --bin horizon-ctl -p horizon-prepare --bin horizon-prepare -p horizon-server --bin horizon-server
+          cp -f target/release/horizon-official.exe target/release/horizon-client.exe
+          cp -f wasm-std/horizon-wasm-std.wasm target/release/horizon-wasm-std.wasm
+          ls -l target/release/horizon-client.exe target/release/horizon-prepare.exe target/release/horizon-wasm-std.wasm
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: horizon-dev-windows-x64
+          path: |
+            target/release/horizon-client.exe
+            target/release/horizon-ctl.exe
+            target/release/horizon-prepare.exe
+            target/release/horizon-server.exe
+            target/release/horizon-wasm-std.wasm
+          retention-days: 14
